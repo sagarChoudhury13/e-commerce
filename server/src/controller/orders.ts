@@ -133,7 +133,8 @@ export const getOrderById = async(req:AuthenticatedRequest, res: Response)=> {
     try{
         const order = await prismaClient.order.findFirstOrThrow({
             where: {
-                id: Number(req.params.id)
+                id: Number(req.params.id),
+                userId: req.user.id
             },
             include: {
                 orderProduct: true,

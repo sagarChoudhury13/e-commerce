@@ -30,7 +30,7 @@ export const addItemToCart = async(req:AuthenticatedRequest, res:Response)=>{
     const cartItem = await prismaClient.cart.findFirst({
         where: {
             productId: product.id,
-            userId: req.user.id
+            userId: req.user!.id
         }
     })
 
@@ -48,7 +48,7 @@ export const addItemToCart = async(req:AuthenticatedRequest, res:Response)=>{
 
     const newCartItem = await prismaClient.cart.create({
         data:{
-            userId : req.user.id,
+            userId : req.user!.id,
             productId: product.id,
             quantity: validateData.data.quantity
         }
@@ -64,7 +64,7 @@ export const deleteCart = async(req:AuthenticatedRequest, res: Response)=>{
    await prismaClient.cart.deleteMany({
   where: {
     productId: Number(req.params.id),
-    userId: req.user.id,
+    userId: req.user!.id,
   },
 });
     res.json({success : true});
@@ -83,7 +83,7 @@ export const changeQuantity = async(req: AuthenticatedRequest, res: Response)=>{
     const updatedData = await prismaClient.cart.updateMany({
         where: {
             productId: Number(req.params.id),
-            userId: req.user.id
+            userId: req.user!.id
         },
         data: {quantity: validateData.data.quantity}
     })
@@ -95,7 +95,7 @@ export const changeQuantity = async(req: AuthenticatedRequest, res: Response)=>{
 export const getCart = async(req: AuthenticatedRequest, res: Response)=>{
     const cart = await prismaClient.cart.findMany({
         where: {
-            userId: req.user.id
+            userId: req.user!.id
         },
         include: {
             products: true

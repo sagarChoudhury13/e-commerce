@@ -8,7 +8,7 @@ const adminMiddleware = async (
     res: Response,
     next: NextFunction
 ) => {
-       const user = await req.user;
+       const user = req.user!;
        if(user.role == "ADMIN"){
         next();
        }else{

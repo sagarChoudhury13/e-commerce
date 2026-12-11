@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from "express"
 import {prismaClient} from "../index.ts";
-import { productSchema } from "../schema/products.ts";
+import { productSchema, updateProductSchema } from "../schema/products.ts";
 import { UnprocessableEntity } from "../exception/validation.ts";
 import { NotFoundException } from "../exception/not-found.ts";
 import { ErrorCode } from "../exception/root.ts";
@@ -60,7 +60,6 @@ export const createProduct = async (req: Request, res: Response, next: NextFunct
 export const updateProduct = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const productId = Number(req.params.id);
-    let updatedData = { ...req.body };
 
     // 1. Fetch the existing product
     const existingProduct = await prismaClient.products.findUnique({
@@ -71,15 +70,22 @@ export const updateProduct = async (req: Request, res: Response, next: NextFunct
       throw new NotFoundException("Product Unavailable", ErrorCode.PRODUCT_NOT_FOUND);
     }
 
-    if (updatedData.tags) {
-      updatedData.tags = Array.isArray(updatedData.tags) 
-        ? updatedData.tags.join(",") 
-        : updatedData.tags;
+    // 2. Validate the body against an allowlist schema. Unknown keys
+    // (id, createdAt, image_url, ...) are stripped by Zod, so only
+    // name/description/price/tags can ever reach Prisma from the client.
+    const validated = updateProductSchema.safeParse(req.body);
+    if (!validated.success) {
+      throw new UnprocessableEntity("Invalid product update", ErrorCode.UNPROCESSABLE_ENTITY, validated.error.issues);
+    }
+    if (!req.file && Object.keys(validated.data).length === 0) {
+      throw new UnprocessableEntity("No valid fields to update", ErrorCode.UNPROCESSABLE_ENTITY, []);
     }
 
-    if (updatedData.price) {
-      updatedData.price = parseFloat(updatedData.price);
-    }
+    const { tags, ...rest } = validated.data;
+    const updatedData: { name?: string; description?: string; price?: number; tags?: string; image_url?: string } = {
+      ...rest,
+      ...(tags !== undefined ? { tags: Array.isArray(tags) ? tags.join(",") : tags } : {}),
+    };
 
     // 2. Handle new image upload if one was provided using a Promise
     if (req.file) {

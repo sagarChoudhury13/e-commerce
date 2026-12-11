@@ -17,7 +17,7 @@ export const createOrder = async (req: AuthenticatedRequest, res: Response) => {
     return await prismaClient.$transaction(async (tx) => {
         const cartItems = await tx.cart.findMany({
             where: {
-                userId: req.user.id
+                userId: req.user!.id
             },
             include: {
                 products: true
@@ -34,9 +34,17 @@ export const createOrder = async (req: AuthenticatedRequest, res: Response) => {
 
         const totalAmount = MRP > 500 ? MRP : MRP + 50
         
+        if (req.user!.defaultShippingAddress === null) {
+            throw new NotFoundException(
+                "Default shipping address not set or not found",
+                ErrorCode.ADDRESS_NOT_FOUND
+            );
+        }
+
         const address = await tx.address.findFirst({
             where: {
-                id: req.user.defaultShippingAddress
+                id: req.user!.defaultShippingAddress,
+                userId: req.user!.id
             }
         })
 
@@ -48,7 +56,7 @@ export const createOrder = async (req: AuthenticatedRequest, res: Response) => {
         }
         const order = await tx.order.create({
             data: {
-                userId: req.user.id,
+                userId: req.user!.id,
                 netAmount: totalAmount,
                 address: address?.formattedAddress,
                 orderProduct: {
@@ -68,7 +76,7 @@ export const createOrder = async (req: AuthenticatedRequest, res: Response) => {
         })
         await tx.cart.deleteMany({
             where: {
-                userId: req.user.id
+                userId: req.user!.id
             }
         })
         return res.json({ order, orderEvent })
@@ -80,7 +88,7 @@ export const listOrders = async(req: AuthenticatedRequest, res: Response) =>{
    
     const orders = await prismaClient.order.findMany({
         where: {
-            userId: req.user.id
+            userId: req.user!.id
         },
         include: {
                 orderProduct: true,
@@ -93,7 +101,7 @@ export const listOrders = async(req: AuthenticatedRequest, res: Response) =>{
 
 export const cancelOrder = async (req: AuthenticatedRequest, res: Response) => {
   const orderId = Number(req.params.id);
-  const userId = req.user.id;
+  const userId = req.user!.id;
 
   const updatedOrder = await prismaClient.$transaction(async (tx) => {
     
@@ -134,7 +142,7 @@ export const getOrderById = async(req:AuthenticatedRequest, res: Response)=> {
         const order = await prismaClient.order.findFirstOrThrow({
             where: {
                 id: Number(req.params.id),
-                userId: req.user.id
+                userId: req.user!.id
             },
             include: {
                 orderProduct: true,

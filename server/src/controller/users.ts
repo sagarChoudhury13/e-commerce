@@ -7,6 +7,7 @@ import type { Response } from "express";
 import { addressSchema, changeRoleSchema, updateUserSchema } from "../schema/users.ts";
 import type { address } from "../../generated/prisma/browser.ts";
 import { BadRequestException } from "../exception/bad-request.ts";
+import { publicUserSelect } from "../lib/publicUser.ts";
 
 
 export const createAddress = async (req: AuthenticatedRequest, res: Response) => {
@@ -21,7 +22,7 @@ export const createAddress = async (req: AuthenticatedRequest, res: Response) =>
             // 1. Check how many addresses the user already has
             const addressCount = await tx.address.count({
                 where: {
-                    userId: req.user.id
+                    userId: req.user!.id
                 }
             });
 
@@ -29,7 +30,7 @@ export const createAddress = async (req: AuthenticatedRequest, res: Response) =>
             const newAddress = await tx.address.create({
                 data: {
                     ...validate.data,
-                    userId: req.user.id
+                    userId: req.user!.id
                 }
             });
 
@@ -38,7 +39,7 @@ export const createAddress = async (req: AuthenticatedRequest, res: Response) =>
                 
                 // Assuming your User model has a defaultShippingAddress ID field:
                 await tx.users.update({
-                    where: { id: req.user.id },
+                    where: { id: req.user!.id },
                     data: { defaultShippingAddress: newAddress.id } 
                 });
             }
@@ -55,19 +56,45 @@ export const createAddress = async (req: AuthenticatedRequest, res: Response) =>
 
 export const deleteAddress = async (req: AuthenticatedRequest, res:Response)=>{
 
-    try{
-        const deletedAddress = await prismaClient.address.delete({where: {id: Number(req.params.id)}});
-        res.json(deletedAddress);
-    }catch(err:any){
-        throw new NotFoundException('user not found', ErrorCode.USER_NOT_FOUND);
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+        throw new NotFoundException('Address not found', ErrorCode.ADDRESS_NOT_FOUND);
     }
+
+    const deletedAddress = await prismaClient.$transaction(async (tx) => {
+        // Ownership is enforced in the query: another user's address is
+        // indistinguishable from a nonexistent one (no existence leak).
+        const existing = await tx.address.findFirst({ where: { id, userId: req.user!.id } });
+        if (!existing) {
+            throw new NotFoundException('Address not found', ErrorCode.ADDRESS_NOT_FOUND);
+        }
+
+        await tx.address.delete({ where: { id } });
+
+        // Clear any default-address pointer that referenced this address,
+        // otherwise checkout keeps pointing at a deleted row.
+        const defaultUpdate: { defaultShippingAddress?: number | null; defaultBillingAddress?: number | null } = {};
+        if (req.user!.defaultShippingAddress === id) {
+            defaultUpdate.defaultShippingAddress = null;
+        }
+        if (req.user!.defaultBillingAddress === id) {
+            defaultUpdate.defaultBillingAddress = null;
+        }
+        if (Object.keys(defaultUpdate).length > 0) {
+            await tx.users.update({ where: { id: req.user!.id }, data: defaultUpdate });
+        }
+
+        return existing;
+    });
+
+    res.json(deletedAddress);
 
 }
 
 export const listAddress = async(req: AuthenticatedRequest, res: Response)=>{
 
     try{
-    const addresses = await prismaClient.address.findMany({where: {userId: req.user.id}});
+    const addresses = await prismaClient.address.findMany({where: {userId: req.user!.id}});
     res.json(addresses);
     }catch(err:any){
         throw new NotFoundException('user not found', ErrorCode.USER_NOT_FOUND);
@@ -96,7 +123,7 @@ export const updateDefaultAddress = async(req:AuthenticatedRequest, res: Respons
         }catch(err:any){
             throw new NotFoundException("Address not found", ErrorCode.ADDRESS_NOT_FOUND);
         }
-        if(shippingAddress.userId != req.user.id){
+        if(shippingAddress.userId != req.user!.id){
             throw new BadRequestException("Address does not belong to user", ErrorCode.ADDRESS_DOES_NOT_BELONG);
         }
     }
@@ -113,7 +140,7 @@ export const updateDefaultAddress = async(req:AuthenticatedRequest, res: Respons
         }catch(err:any){
             throw new NotFoundException("Address not found", ErrorCode.ADDRESS_NOT_FOUND);
         }
-         if(billingAddress.userId != req.user.id){
+         if(billingAddress.userId != req.user!.id){
             throw new BadRequestException("Address does not belong to user", ErrorCode.ADDRESS_DOES_NOT_BELONG);
         }
     }
@@ -121,9 +148,10 @@ export const updateDefaultAddress = async(req:AuthenticatedRequest, res: Respons
 
     const updateUser = await prismaClient.users.update({
         where: {
-            id: req.user.id
+            id: req.user!.id
         },
-        data: validate.data
+        data: validate.data,
+        select: publicUserSelect
     })
 
     res.json(updateUser);
@@ -132,7 +160,8 @@ export const updateDefaultAddress = async(req:AuthenticatedRequest, res: Respons
 export const listUsers = async(req: AuthenticatedRequest, res: Response)=> {
     const users = await prismaClient.users.findMany({
         skip : Number(req.query.skip) || 0,
-        take: 10
+        take: 10,
+        select: publicUserSelect
     })
     res.json(users);
 }
@@ -144,7 +173,8 @@ export const getUserById = async(req:AuthenticatedRequest, res:Response)=>{
                 where: {
                     id: Number(req.params.id)
                 },
-                include: {
+                select: {
+                    ...publicUserSelect,
                     address: true
                 }
             }
@@ -169,7 +199,8 @@ export const changeUserRole = async(req:AuthenticatedRequest, res:Response)=>{
                 },
                 data: {
                     role: validateData.data.role
-                }
+                },
+                select: publicUserSelect
             }
         )
          res.json(user);

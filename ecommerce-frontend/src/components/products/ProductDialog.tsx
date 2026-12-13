@@ -47,22 +47,26 @@ export function ProductDialog({ product, isOpen, onOpenChange }: ProductDialogPr
   const cartItem = items.find((item) => Number(item.productId) === Number(product.id));
   const quantity = cartItem ? cartItem.quantity : 0;
 
-  const handleUpdate = (newQuantity: number) => {
+  const handleUpdate = async (newQuantity: number) => {
     if (!user) {
-      return toast.add({
+      toast.add({
         type: "error",
         title: "No account found",
         description: "Please log in to buy products.",
       });
+      return false;
     }
 
     if (newQuantity === 0) return clearCartItem(product.id, showErrorToast);
-    if (!cartItem) return addToCart(product, showErrorToast);
+    if (!cartItem) return addToCart(product, showErrorToast, newQuantity);
     return updateQuantity(product.id, newQuantity, showErrorToast);
   };
 
-  const handleBuyNow = () => {
-    if (quantity === 0) handleUpdate(1);
+  const handleBuyNow = async () => {
+    if (quantity === 0) {
+      const ok = await handleUpdate(1);
+      if (!ok) return;
+    }
     router.push("/cart");
     onOpenChange(false); // Close dialog on proceed
   };

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, MapPin, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,8 +21,14 @@ export function CartClient() {
   const items = useCartStore((state) => state.items);
   const addresses = useAddressStore((state) => state.addresses);
   const selectedAddress = addresses.find(a=> a.id === user?.defaultShippingAddress)
-  const setAddresses = useAddressStore((state) => state.setAddresses);
+  const setAddresses = useAddressStore((state) => state.setAddresses); 
   const router = useRouter();
+  // One idempotency key per checkout attempt: regenerated only after a
+  // successful order, so retries of the same attempt replay server-side
+  // instead of creating duplicate orders.
+  const idempotencyKeyRef = useRef(crypto.randomUUID());
+  const placingRef = useRef(false);
+  const [isPlacingOrder, setIsPlacingOrder] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -43,6 +49,9 @@ export function CartClient() {
   const { showErrorToast } = useErrorToast();
 
   const placeOrder = async() => {
+    if (placingRef.current) return;
+    placingRef.current = true;
+    setIsPlacingOrder(true);
     try {
       const token = localStorage.getItem("token");
       if(token === null){
@@ -55,19 +64,30 @@ export function CartClient() {
           "Content-Type": "application/json",
           ...(token && { "Authorization": `Bearer ${token}` })
         },
+        body: JSON.stringify({ idempotencyKey: idempotencyKeyRef.current }),
       })
       if (!response.ok) {
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => null);
         throw new Error(JSON.stringify({ 
-          code: errorData.errorCode, 
-          message: errorData.message 
+          code: errorData?.errorCode, 
+          message: errorData?.message || "Failed to place order" 
         }));
       }
 
       const newOrder = await response.json();
+
+      // Never clear the cart or navigate unless the server actually
+      // created (or replayed) an order.
+      if (!newOrder?.order?.id) {
+        throw new Error(JSON.stringify({
+          code: undefined,
+          message: newOrder?.message || "Order could not be created",
+        }));
+      }
     
     // Clear the global cart since they just bought everythingorder
     useCartStore.getState().clearCart();
+    idempotencyKeyRef.current = crypto.randomUUID();
       router.push(`/order/${newOrder.order.id}`);
   }catch (err:any)
     {
@@ -77,6 +97,9 @@ export function CartClient() {
         } catch {
           showErrorToast(undefined, "Network error. Is the server running?");
         }
+    } finally {
+      placingRef.current = false;
+      setIsPlacingOrder(false);
     }
 }
 
@@ -158,10 +181,10 @@ export function CartClient() {
             <Button 
               className="w-full mt-6" 
               size="lg"
-              disabled={!selectedAddress}
+              disabled={!selectedAddress || isPlacingOrder}
               onClick = {placeOrder}
             >
-            Place Order
+            {isPlacingOrder ? "Placing Order..." : "Place Order"}
             </Button>
           </CardContent>
         </Card>

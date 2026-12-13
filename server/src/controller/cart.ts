@@ -27,50 +27,47 @@ export const addItemToCart = async(req:AuthenticatedRequest, res:Response)=>{
         throw new NotFoundException("Product not found", ErrorCode.PRODUCT_NOT_FOUND);
     }
 
-    const cartItem = await prismaClient.cart.findFirst({
+    // POST /cart increments the quantity of an existing row. The
+    // @@unique([userId, productId]) constraint guarantees at most one row,
+    // and upsert makes the add atomic (no find-then-create race).
+    const cartItem = await prismaClient.cart.upsert({
         where: {
-            productId: product.id,
-            userId: req.user!.id
-        }
-    })
-
-    if(cartItem){
-        const updatedCart = await prismaClient.cart.update({
-            where: {
-                id: cartItem.id
+            userId_productId: {
+                userId: req.user!.id,
+                productId: product.id,
             },
-            data: {
-                quantity: validateData.data.quantity,
-            },
-        });
-        return res.json(updatedCart)
-    }
-
-    const newCartItem = await prismaClient.cart.create({
-        data:{
+        },
+        create: {
             userId : req.user!.id,
             productId: product.id,
             quantity: validateData.data.quantity
-        }
-    })
-    res.json(newCartItem);
+        },
+        update: {
+            quantity: { increment: validateData.data.quantity },
+        },
+    });
+    return res.json(cartItem);
     }
 
 
 
 export const deleteCart = async(req:AuthenticatedRequest, res: Response)=>{
 
-    try{
-   await prismaClient.cart.deleteMany({
-  where: {
-    productId: Number(req.params.id),
-    userId: req.user!.id,
-  },
-});
+    const productId = Number(req.params.id);
+    if (!Number.isInteger(productId) || productId <= 0) {
+        throw new NotFoundException("Product not found in cart", ErrorCode.PRODUCT_NOT_FOUND);
+    }
+
+    const { count } = await prismaClient.cart.deleteMany({
+        where: {
+            productId,
+            userId: req.user!.id,
+        },
+    });
+    if (count === 0) {
+        throw new NotFoundException("Product not found in cart", ErrorCode.PRODUCT_NOT_FOUND);
+    }
     res.json({success : true});
-}catch(err){
-    throw new NotFoundException("Product not found in cart", ErrorCode.PRODUCT_NOT_FOUND)
-}
 }
 
 export const changeQuantity = async(req: AuthenticatedRequest, res: Response)=>{
@@ -80,14 +77,34 @@ export const changeQuantity = async(req: AuthenticatedRequest, res: Response)=>{
         throw new UnprocessableEntity("Quantity missing", ErrorCode.UNPROCESSABLE_ENTITY, validateData.error.issues);
     }
 
-    const updatedData = await prismaClient.cart.updateMany({
+    const productId = Number(req.params.id);
+    if (!Number.isInteger(productId) || productId <= 0) {
+        throw new NotFoundException("Product not found in cart", ErrorCode.PRODUCT_NOT_FOUND);
+    }
+
+    const { count } = await prismaClient.cart.updateMany({
         where: {
-            productId: Number(req.params.id),
+            productId,
             userId: req.user!.id
         },
         data: {quantity: validateData.data.quantity}
     })
-    res.json(updatedData)
+    if (count === 0) {
+        throw new NotFoundException("Product not found in cart", ErrorCode.PRODUCT_NOT_FOUND);
+    }
+
+    // Return the updated row (with product) so clients can reconcile
+    // local state from the server instead of trusting an optimistic guess.
+    const updatedCart = await prismaClient.cart.findFirst({
+        where: {
+            productId,
+            userId: req.user!.id
+        },
+        include: {
+            products: true
+        }
+    })
+    res.json(updatedCart)
 
 }
 

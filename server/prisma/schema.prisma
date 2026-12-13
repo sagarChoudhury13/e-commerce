@@ -86,7 +86,7 @@ model cart {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-
+  @@unique([userId, productId])
   @@map("cart")
 }
 
@@ -97,6 +97,7 @@ model order {
   user users @relation(fields: [userId], references: [id])
   netAmount Decimal 
   address String
+  idempotencyKey String? @unique
   status OrderEventStatus @default(PENDING)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

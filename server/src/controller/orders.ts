@@ -12,9 +12,37 @@ import { prismaClient } from "../index.ts";
 import { NotFoundException } from "../exception/not-found.ts";
 import { ErrorCode } from "../exception/root.ts";
 import { BadRequestException } from "../exception/bad-request.ts";
+import { Prisma } from "../../generated/prisma/client.ts";
 
 export const createOrder = async (req: AuthenticatedRequest, res: Response) => {
-    return await prismaClient.$transaction(async (tx) => {
+    const idempotencyKey = typeof req.body?.idempotencyKey === "string" && req.body.idempotencyKey.length > 0
+        ? req.body.idempotencyKey
+        : null;
+
+    const findByIdempotencyKey = async () => {
+        if (!idempotencyKey) return null;
+        const order = await prismaClient.order.findFirst({
+            where: { idempotencyKey, userId: req.user!.id },
+            include: { orderEvent: true },
+        });
+        return order ? { order, orderEvent: order.orderEvent[0] ?? null } : null;
+    };
+
+    const existing = await findByIdempotencyKey();
+    if (existing) {
+        return res.json(existing);
+    }
+
+    const runTransaction = () =>
+        prismaClient.$transaction(async (tx) => {
+        if (idempotencyKey) {
+            const replay = await tx.order.findFirst({
+                where: { idempotencyKey, userId: req.user!.id },
+                include: { orderEvent: true },
+            });
+            if (replay) return { order: replay, orderEvent: replay.orderEvent[0] ?? null };
+        }
+
         const cartItems = await tx.cart.findMany({
             where: {
                 userId: req.user!.id
@@ -25,14 +53,15 @@ export const createOrder = async (req: AuthenticatedRequest, res: Response) => {
         })
 
         if (cartItems.length === 0) {
-            return res.json({ message: "Cart is empty." })
+            throw new BadRequestException("Cart is empty.", ErrorCode.CART_EMPTY)
         }
 
-        const MRP = cartItems.reduce((acc, curr) => {
-            return acc + (+curr.products.price * curr.quantity)
-        }, 0)
+        const MRP = cartItems.reduce(
+            (acc, curr) => acc.plus(curr.products.price.times(curr.quantity)),
+            new Prisma.Decimal(0)
+        )
 
-        const totalAmount = MRP > 500 ? MRP : MRP + 50
+        const totalAmount = MRP.gt(500) ? MRP : MRP.plus(50)
         
         if (req.user!.defaultShippingAddress === null) {
             throw new NotFoundException(
@@ -59,6 +88,7 @@ export const createOrder = async (req: AuthenticatedRequest, res: Response) => {
                 userId: req.user!.id,
                 netAmount: totalAmount,
                 address: address?.formattedAddress,
+                ...(idempotencyKey ? { idempotencyKey } : {}),
                 orderProduct: {
                     create: cartItems.map(cart => {
                         return {
@@ -79,9 +109,29 @@ export const createOrder = async (req: AuthenticatedRequest, res: Response) => {
                 userId: req.user!.id
             }
         })
-        return res.json({ order, orderEvent })
-    })
-} 
+        return { order, orderEvent }
+        }, { isolationLevel: "Serializable" });
+
+    let attempts = 0;
+    while (true) {
+        try {
+            const result = await runTransaction();
+            return res.status(201).json(result);
+        } catch (err: any) {
+            // A concurrent duplicate submit either won the unique
+            // idempotencyKey (P2002) or caused a serialization conflict
+            // (P2034). Replay the winning order instead of duplicating it.
+            if (idempotencyKey && (err?.code === "P2002" || err?.code === "P2034")) {
+                const replay = await findByIdempotencyKey();
+                if (replay) return res.json(replay);
+            }
+            if (err?.code === "P2034" && ++attempts <= 3) {
+                continue;
+            }
+            throw err;
+        }
+    }
+}
 
 
 export const listOrders = async(req: AuthenticatedRequest, res: Response) =>{

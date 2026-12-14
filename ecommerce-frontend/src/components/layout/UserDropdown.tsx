@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { useAuthStore } from "@/store/useAuthStore";
+import { toast } from "@/components/ui/toast";
 
 import {Button} from "@/components/ui/button"
 
@@ -38,6 +39,11 @@ export function UserDropdown({ isAuthLoading = false }: { isAuthLoading?: boolea
    const  logout = useAuthStore((state)=> state.logout);
   const handleLogOut = async () => {
     await logout();
+    toast.add({
+      type: "success",
+      title: "Logged out",
+      description: "You have been logged out successfully.",
+    });
     router.push("/")
   }
 

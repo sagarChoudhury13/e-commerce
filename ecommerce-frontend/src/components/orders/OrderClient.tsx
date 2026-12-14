@@ -218,15 +218,11 @@ export function OrdersClient() {
       }
 
       try {
-        const token = localStorage.getItem("token");
-        if (!token) return;
-
         // Ensure this route matches your backend GET route for user orders
-        const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/order`, {
+        const response = await fetch(`/api/order`, {
           method: "GET",
           headers: {
             "Content-Type": "application/json",
-            "Authorization": `Bearer ${token}`
           }
         });
 

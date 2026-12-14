@@ -3,13 +3,11 @@ export interface User {
   email: string;
   name?: string | null;
   role?: 'USER' | 'ADMIN'; // Add any other roles you have
-  defaultShippingAddress: number;
-  defaultBillingAddress: number;
-  createdAt: Date;
-  updatedAt: Date;
-  address: Object[];
-  cart: Object[];
-  order: Object[];
+  // Matches the backend PublicUser select (GET /auth/me); both nullable.
+  defaultShippingAddress: number | null;
+  defaultBillingAddress: number | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Product {

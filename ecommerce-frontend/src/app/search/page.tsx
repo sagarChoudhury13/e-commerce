@@ -6,7 +6,6 @@ import { Loader2 } from "lucide-react";
 
 import { ProductCard } from "@/components/products/ProductCard"; // Adjust import path
 import type { Product } from "@/types/index";
-import { useErrorToast } from "@/hooks/error-toast";
 
 function SearchResultsContent() {
   const searchParams = useSearchParams();
@@ -14,7 +13,7 @@ function SearchResultsContent() {
 
   const [results, setResults] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const { showErrorToast } = useErrorToast()
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
    async function fetchSearchResults() {
@@ -25,28 +24,28 @@ function SearchResultsContent() {
       }
 
       setIsLoading(true);
+      setError(null);
       try {
-        const token = localStorage.getItem("token");
-      if(token === null){
-        showErrorToast(undefined, "User not authenticated");
-        return;
-      }
-        // 1. Point to /search and use ?q= instead of ?search=
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/products/search?q=${encodeURIComponent(query)}`,{
+        // Public endpoint: no auth required (works through the /api proxy
+        // with or without a session cookie).
+        const res = await fetch(`/api/products/search?q=${encodeURIComponent(query)}`,{
             method: "GET",
             headers: {
           "Content-Type": "application/json",
-          ...(token && { "Authorization": `Bearer ${token}` })
         },
         });
         
         if (res.ok) {
           const data = await res.json();
-          // 2. Set the data directly, since your controller uses res.json(retrievedProducts)
+          // Set the data directly, since your controller uses res.json(retrievedProducts)
           setResults(data);
+        } else {
+          const errData = await res.json().catch(() => null);
+          setError(errData?.message || "Search failed. Please try again.");
         }
       } catch (error) {
         console.error("Search failed:", error);
+        setError("Search failed. Please try again.");
       } finally {
         setIsLoading(false);
       }
@@ -61,6 +60,18 @@ function SearchResultsContent() {
       <div className="flex flex-col items-center justify-center min-h-[50vh] space-y-4">
         <Loader2 className="h-10 w-10 animate-spin text-primary" />
         <p className="text-muted-foreground">Searching for "{query}"...</p>
+      </div>
+    );
+  }
+
+  // Error State (distinct from "no results")
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[50vh] text-center space-y-4">
+        <h2 className="text-3xl font-bold tracking-tight">Something went wrong</h2>
+        <p className="text-muted-foreground max-w-md">
+          {error}
+        </p>
       </div>
     );
   }

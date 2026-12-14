@@ -7,7 +7,6 @@ import {UserDropdown} from "./UserDropdown"
 import {SearchBar} from './Search'
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from "@/store/useAuthStore";
-import { useCartStore } from "@/store/useCartStore";
 import { CategoryDropdown } from "./DropdownMenuItem";
 
 
@@ -15,37 +14,27 @@ export function Navbar() {
   const router = useRouter();
   const { user, setUser, logout } = useAuthStore();
   const [isAuthLoading, setIsAuthLoading] = useState(true);
-  const { clearCart } = useCartStore();
   useEffect(() => {
     async function fetchUser() {
-      const token = localStorage.getItem("token");
-      
-      if (!token) {
-        setIsAuthLoading(false);
-        clearCart();
-        return;
-      }
-
       try {
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/me`, {
-          headers: {
-            "Authorization": `Bearer ${token}`
-          }
-        });
+        const res = await fetch(`/api/auth/me`);
 
         if (res.ok) {
           const data = await res.json();
-          setUser(data); 
-        } else {         
-          logout();
+          setUser(data);
+        } else {
+          // 401: no valid session cookie — clear all session state.
+          await logout();
         }
-      } catch (error: any) {
-        console.log("Error fetching user/ no token found:" );
+      } catch {
+        // Network error: keep any existing session state; the cookie may
+        // still be valid and a later navigation will retry.
+        console.log("Error fetching user:" );
       } finally {
         setIsAuthLoading(false);
       }
     }
-
+   
     fetchUser();
   }, [setUser, logout]);
   
@@ -88,7 +77,7 @@ export function Navbar() {
             <span className="hidden sm:inline">Cart</span>
           </Link>
           
-          <UserDropdown/>
+          <UserDropdown isAuthLoading={isAuthLoading}/>
         </div>
       </div>
     </nav>

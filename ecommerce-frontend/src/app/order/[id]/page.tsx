@@ -50,7 +50,7 @@ async function getOrder(id: string): Promise<OrderResponse | null> {
     const token = cookieStore.get("token")?.value;
 
     if (!token) {
-      console.log("no token");
+      return null;
     }
 
     const response = await fetch(
@@ -59,15 +59,15 @@ async function getOrder(id: string): Promise<OrderResponse | null> {
         method: "GET",
         headers: {
           "Content-Type": "application/json",
-          ...(token && { Authorization: `Bearer ${token}` }),
+          Authorization: `Bearer ${token}`,
         },
         cache: "no-store",
       },
     );
 
     if (!response.ok) {
-      const errordata = await response.json();
-      console.log(errordata);
+      console.log(await response.json().catch(() => null));
+      return null;
     }
 
     return await response.json();

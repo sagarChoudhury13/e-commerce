@@ -27,7 +27,6 @@ import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import { useErrorToast } from '@/hooks/error-toast';
 import { useAuthStore } from '@/store/useAuthStore';
-import { setAuthCookie } from "@/actions/auth";
 
 
 
@@ -35,7 +34,7 @@ export function LoginForm() {
 
   const router = useRouter();
   const {showErrorToast} = useErrorToast();
-  const setUser = useAuthStore((state) => state.setUser);
+  const syncSession = useAuthStore((state) => state.syncSession);
 
   const form = useForm<z.infer<typeof loginSchema>>({
     resolver: zodResolver(loginSchema),
@@ -49,7 +48,7 @@ export function LoginForm() {
 
   async function onSubmit(data: z.infer<typeof loginSchema>) {
     try {
-    const loginResponse = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/login`, {
+    const loginResponse = await fetch(`/api/auth/login`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json", 
@@ -67,16 +66,18 @@ export function LoginForm() {
         }));
     }
 
-    const {token, user, message} = await loginResponse.json();
-    localStorage.setItem("token", token);
-    await setAuthCookie(token);
-    setUser(user);
+    const {user} = await loginResponse.json();
+    // The /api proxy has already stored the token in an httpOnly cookie;
+    // hydrate user/cart/addresses before navigating.
+    await syncSession();
     toast.add({
       type: "success",
       title: `Hi ${user.name}!`,
       description: "Redirecting to home page ...."
     })
-    router.push("/")
+    const nextParam = new URLSearchParams(window.location.search).get("next");
+    const destination = nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/";
+    router.push(destination)
     
   } catch (err:any)
     {
@@ -160,7 +161,7 @@ export function LoginForm() {
         <Button type="button" variant="outline" onClick={() => form.reset()} className="w-full sm:w-auto">
           Reset
         </Button>
-        <Button variant="default" size="sm" type="submit" form="form-rhf-demo" className="w-full sm:w-auto bg-primary">
+        <Button variant="default" size="sm" type="submit" form="form-rhf-demo" disabled={form.formState.isSubmitting} className="w-full sm:w-auto bg-primary">
           Submit
         </Button>
       </CardFooter>

@@ -22,19 +22,8 @@ export const useCartStore = create<CartStore>((set,get) => ({
   // 1. Fetch existing cart from the database on initial load
   fetchCart: async () => {
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-
-      if(token === null){
-        set({ isLoaded: true });
-        set({ items: [] });
-        return;
-      }
-      
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/cart`, {
+      const response = await fetch(`/api/cart`, {
         method: "GET",
-        headers: {
-          ...(token && { "Authorization": `Bearer ${token}` }),
-        }
       });
 
       if (response.ok) {
@@ -48,8 +37,8 @@ export const useCartStore = create<CartStore>((set,get) => ({
 
         set({ items: fetchedItems, isLoaded: true });
       } else {
-        // e.g. expired token: settle loading instead of spinning forever
-        set({ isLoaded: true });
+        // 401 (logged out / expired session): drop stale items and settle
+        set({ items: [], isLoaded: true });
       }
        
     } catch (error) {
@@ -69,17 +58,10 @@ export const useCartStore = create<CartStore>((set,get) => ({
     }));
 
     try{
-      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-      if(token === null){
-        set({ items: prevItems });
-        onError?.(undefined, "User not authenticated");
-        return false;
-      }
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/cart`, {
+      const response = await fetch(`/api/cart`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token && { "Authorization": `Bearer ${token}` }),
         },
         body: JSON.stringify({ productId : product.id, quantity }),
       });
@@ -123,13 +105,10 @@ export const useCartStore = create<CartStore>((set,get) => ({
       }));
 
     try {      
-      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-      
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/cart/${productId}`, {
+      const response = await fetch(`/api/cart/${productId}`, {
         method: "PUT", 
         headers: {
           "Content-Type": "application/json",
-          ...(token && { "Authorization": `Bearer ${token}` }),
         },
         body: JSON.stringify({ 
           quantity: newQuantity 
@@ -168,13 +147,10 @@ export const useCartStore = create<CartStore>((set,get) => ({
       items: state.items.filter((item) => item.productId !== productId),
     }));
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-      
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/cart/${productId}`, {
+      const response = await fetch(`/api/cart/${productId}`, {
         method: "DELETE", 
         headers: {
           "Content-Type": "application/json",
-          ...(token && { "Authorization": `Bearer ${token}` }),
         }
       });
 

@@ -23,16 +23,10 @@ export const useAddressStore = create<AddressStore>((set, get) => ({
     // 2. Overwrite the entire array (great for initial fetch from backend)
     setAddresses: async () => {
         try {
-            const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-            if (token === null) {
-                set({ addresses: [] });
-                return;
-            }
-            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/user/address`, {
+            const response = await fetch(`/api/user/address`, {
                 method: "GET",
                 headers: {
-        "Content-Type": "application/json", // <-- THIS IS CRITICAL
-        "Authorization": `Bearer ${token}`
+        "Content-Type": "application/json",
       },
             })
 
@@ -52,16 +46,10 @@ export const useAddressStore = create<AddressStore>((set, get) => ({
     // 3. Append a new address to the existing array
     addAddress: async (address: NewAddress, onError) => {
         try {
-            const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-            if (token === null) {
-                onError?.(undefined, "User not authenticated");
-                return;
-            }
-            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/user/address`, {
+            const response = await fetch(`/api/user/address`, {
                 method: "POST",
                headers: {
-        "Content-Type": "application/json", // <-- ADD THIS LINE
-        ...(token && { "Authorization": `Bearer ${token}` }),
+        "Content-Type": "application/json",
     },
                 body: JSON.stringify({
                     lineOne: address.lineOne,
@@ -95,16 +83,10 @@ export const useAddressStore = create<AddressStore>((set, get) => ({
     // 4. Remove an address by filtering out the specific index
     removeAddress: async (id: number, onError) => {
         try {
-            const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
-            if (token === null) {
-                onError?.(undefined, "User not authenticated");
-                return;
-            }
-            const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/user/address/${id}`, {
+            const response = await fetch(`/api/user/address/${id}`, {
                 method: "DELETE",
                 headers: {
-        "Content-Type": "application/json", // <-- ADD THIS LINE
-        ...(token && { "Authorization": `Bearer ${token}` }),
+        "Content-Type": "application/json",
     },
             });
 

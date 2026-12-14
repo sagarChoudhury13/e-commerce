@@ -53,16 +53,10 @@ export function CartClient() {
     placingRef.current = true;
     setIsPlacingOrder(true);
     try {
-      const token = localStorage.getItem("token");
-      if(token === null){
-        showErrorToast(undefined, "User not authenticated");
-        return;
-      }
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/order`, {
+      const response = await fetch(`/api/order`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token && { "Authorization": `Bearer ${token}` })
         },
         body: JSON.stringify({ idempotencyKey: idempotencyKeyRef.current }),
       })

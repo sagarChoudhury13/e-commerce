@@ -31,16 +31,29 @@ import { useRouter } from "next/navigation";
 
 
 
-export function UserDropdown() {
+export function UserDropdown({ isAuthLoading = false }: { isAuthLoading?: boolean }) {
 
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
    const  logout = useAuthStore((state)=> state.logout);
-  const handleLogOut = () => {
-    logout();
+  const handleLogOut = async () => {
+    await logout();
     router.push("/")
   }
-  
+
+  if(!user && isAuthLoading){
+    // Session still hydrating: placeholder instead of flashing the
+    // logged-out menu at a signed-in user.
+    return (
+      <Button variant="ghost" className="relative h-8 w-8 rounded-full" disabled>
+        <Avatar className="h-8 w-8 border border-border bg-primary/10">
+          <AvatarFallback className="bg-primary text-primary-foreground font-semibold uppercase text-xs">
+            <User2/>
+          </AvatarFallback>
+        </Avatar>
+      </Button>
+    );
+  }
 
   if(!user){
     return (<DropdownMenu>

@@ -202,7 +202,8 @@ export const getOrderById = async(req:AuthenticatedRequest, res: Response)=> {
 
     res.json(order)
     }catch(err:any){
-        throw new NotFoundException("No order of this id", ErrorCode.ORDER_NOT_FOUND)
+        if (err?.code === "P2025") throw new NotFoundException("No order of this id", ErrorCode.ORDER_NOT_FOUND)
+        throw err;
     }
 }
 

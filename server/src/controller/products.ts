@@ -205,7 +205,8 @@ export const getProductById = async(req:Request, res:Response) =>{
         res.json(product);
     }
     catch(err:any){
-        throw new NotFoundException("Product Unavailable",ErrorCode.PRODUCT_NOT_FOUND);
+        if (err?.code === "P2025") throw new NotFoundException("Product Unavailable",ErrorCode.PRODUCT_NOT_FOUND);
+        throw err;
     }
 }
 

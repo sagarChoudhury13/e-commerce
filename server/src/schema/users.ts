@@ -2,8 +2,15 @@ import {z} from "zod";
 
 export const signUpSchema = z.object({
     name: z.string().min(2).max(100),
-    email: z.string().email(),
-    password: z.string().min(5)
+    email: z.string().trim().toLowerCase().email(),
+    // max(72): bcrypt silently truncates beyond 72 bytes.
+    password: z.string().min(8).max(72)
+})
+
+export const loginSchema = z.object({
+    email: z.string().trim().toLowerCase().email(),
+    // min(1): login must not enforce signup policy on existing accounts.
+    password: z.string().min(1).max(200)
 })
 
 

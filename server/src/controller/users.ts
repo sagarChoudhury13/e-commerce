@@ -16,8 +16,7 @@ export const createAddress = async (req: AuthenticatedRequest, res: Response) =>
         throw new UnprocessableEntity("Invalid Address Request", ErrorCode.UNPROCESSABLE_ENTITY, validate.error.issues)
     }
 
-    try {
-        const address = await prismaClient.$transaction(async (tx) => {
+    const address = await prismaClient.$transaction(async (tx) => {
             
             // 1. Check how many addresses the user already has
             const addressCount = await tx.address.count({
@@ -47,11 +46,7 @@ export const createAddress = async (req: AuthenticatedRequest, res: Response) =>
             return newAddress;
         });
 
-        res.json(address);
-
-    } catch (err: any) {
-        throw new NotFoundException("Failed to create address", ErrorCode.INTERNAL_EXCEPTION);
-    }
+    res.json(address);
 }
 
 export const deleteAddress = async (req: AuthenticatedRequest, res:Response)=>{
@@ -93,13 +88,9 @@ export const deleteAddress = async (req: AuthenticatedRequest, res:Response)=>{
 
 export const listAddress = async(req: AuthenticatedRequest, res: Response)=>{
 
-    try{
     const addresses = await prismaClient.address.findMany({where: {userId: req.user!.id}});
     res.json(addresses);
-    }catch(err:any){
-        throw new NotFoundException('user not found', ErrorCode.USER_NOT_FOUND);
-    }
-    
+
 }
 
 
@@ -121,7 +112,8 @@ export const updateDefaultAddress = async(req:AuthenticatedRequest, res: Respons
         })
 
         }catch(err:any){
-            throw new NotFoundException("Address not found", ErrorCode.ADDRESS_NOT_FOUND);
+            if (err?.code === "P2025") throw new NotFoundException("Address not found", ErrorCode.ADDRESS_NOT_FOUND);
+            throw err;
         }
         if(shippingAddress.userId != req.user!.id){
             throw new BadRequestException("Address does not belong to user", ErrorCode.ADDRESS_DOES_NOT_BELONG);
@@ -138,7 +130,8 @@ export const updateDefaultAddress = async(req:AuthenticatedRequest, res: Respons
         })
        
         }catch(err:any){
-            throw new NotFoundException("Address not found", ErrorCode.ADDRESS_NOT_FOUND);
+            if (err?.code === "P2025") throw new NotFoundException("Address not found", ErrorCode.ADDRESS_NOT_FOUND);
+            throw err;
         }
          if(billingAddress.userId != req.user!.id){
             throw new BadRequestException("Address does not belong to user", ErrorCode.ADDRESS_DOES_NOT_BELONG);
@@ -181,7 +174,8 @@ export const getUserById = async(req:AuthenticatedRequest, res:Response)=>{
         )
          res.json(user);
     }catch(err:any){
-        throw new NotFoundException("User not found", ErrorCode.USER_NOT_FOUND)
+        if (err?.code === "P2025") throw new NotFoundException("User not found", ErrorCode.USER_NOT_FOUND)
+        throw err;
     }
 }
 
@@ -205,6 +199,7 @@ export const changeUserRole = async(req:AuthenticatedRequest, res:Response)=>{
         )
          res.json(user);
     }catch(err:any){
-        throw new NotFoundException("User not found", ErrorCode.USER_NOT_FOUND)
+        if (err?.code === "P2025") throw new NotFoundException("User not found", ErrorCode.USER_NOT_FOUND)
+        throw err;
     }
 }

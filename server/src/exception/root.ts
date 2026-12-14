@@ -34,7 +34,9 @@ export const ErrorCode = {
   ORDER_NOT_FOUND: 110,
   ORDER_ALREADY_CANCELLED : 111,
   IMAGE_FILE_INVALID : 112,
-  CART_EMPTY: 113
+  CART_EMPTY: 113,
+  CONFLICT: 114,
+  RESOURCE_NOT_FOUND: 115
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

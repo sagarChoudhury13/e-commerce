@@ -24,7 +24,7 @@ export const authMiddleware = async(req: AuthenticatedRequest, res: Response, ne
     const token = authHeader.startsWith("Bearer ")
       ? authHeader.split(" ")[1]
       : authHeader;
-    const decoded = jwt.verify(token!, JWT_SECRET) as any;
+    const decoded = jwt.verify(token!, JWT_SECRET, { algorithms: ["HS256"] }) as { userId: number };
     const user = await prismaClient.users.findUnique({where : {id: decoded.userId }, select: publicUserSelect})
     if(!user){
         throw new UnauthorizedException('Unauthorized, No user found', ErrorCode.UNAUTHORIZED)
@@ -34,6 +34,14 @@ export const authMiddleware = async(req: AuthenticatedRequest, res: Response, ne
     next();
 
     }catch(err: any){
-        throw new UnauthorizedException('Unauthorized', ErrorCode.UNAUTHORIZED, err.message)
+        if (err instanceof UnauthorizedException) {
+            return next(err);
+        }
+        if (err instanceof jwt.JsonWebTokenError) {
+            return next(new UnauthorizedException('Unauthorized', ErrorCode.UNAUTHORIZED));
+        }
+        // Infra errors (e.g. DB down) are not auth failures: pass through
+        // to the error middleware instead of masking them as 401.
+        return next(err);
     }
 }

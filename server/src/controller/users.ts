@@ -8,6 +8,8 @@ import { addressSchema, changeRoleSchema, updateUserSchema } from "../schema/use
 import type { address } from "../../generated/prisma/browser.ts";
 import { BadRequestException } from "../exception/bad-request.ts";
 import { publicUserSelect } from "../lib/publicUser.ts";
+import { parsePagination } from "../lib/pagination.ts";
+import { ConflictException } from "../exception/conflict.ts";
 
 
 export const createAddress = async (req: AuthenticatedRequest, res: Response) => {
@@ -151,8 +153,9 @@ export const updateDefaultAddress = async(req:AuthenticatedRequest, res: Respons
 }
 
 export const listUsers = async(req: AuthenticatedRequest, res: Response)=> {
+    const { skip } = parsePagination(req.query, 10);
     const users = await prismaClient.users.findMany({
-        skip : Number(req.query.skip) || 0,
+        skip,
         take: 10,
         select: publicUserSelect
     })
@@ -185,21 +188,35 @@ export const changeUserRole = async(req:AuthenticatedRequest, res:Response)=>{
     if(!validateData.success){
         throw new UnprocessableEntity("Input Invalid", ErrorCode.UNPROCESSABLE_ENTITY, validateData.error.issues)
     } 
-    try{
-        const user = await prismaClient.users.update(
+    const targetId = Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+        throw new NotFoundException("User not found", ErrorCode.USER_NOT_FOUND)
+    }
+
+    const user = await prismaClient.$transaction(async (tx) => {
+        const target = await tx.users.findFirst({ where: { id: targetId } });
+        if (!target) {
+            throw new NotFoundException("User not found", ErrorCode.USER_NOT_FOUND)
+        }
+
+        // Never demote the last remaining admin: that would lock every
+        // admin route behind manual database surgery.
+        if (target.role === "ADMIN" && validateData.data.role === "USER") {
+            const adminCount = await tx.users.count({ where: { role: "ADMIN" } });
+            if (adminCount <= 1) {
+                throw new ConflictException("Cannot demote the last admin", ErrorCode.CONFLICT);
+            }
+        }
+
+        return tx.users.update(
             {
-                where: {
-                    id: Number(req.params.id)
-                },
+                where: { id: targetId },
                 data: {
                     role: validateData.data.role
                 },
                 select: publicUserSelect
             }
-        )
-         res.json(user);
-    }catch(err:any){
-        if (err?.code === "P2025") throw new NotFoundException("User not found", ErrorCode.USER_NOT_FOUND)
-        throw err;
-    }
+        );
+    });
+    res.json(user);
 }

@@ -12,8 +12,8 @@ export interface NewAddress {
 interface AddressStore {
     addresses: Address[];
     setAddresses: () => Promise<void>;
-    addAddress: (address: NewAddress, onError?: (code: string | undefined, message: string) => void) => Promise<void>;
-    removeAddress: (id: number, onError?: (code: string | undefined, message: string) => void) => Promise<void>;
+    addAddress: (address: NewAddress, onError?: (code: string | undefined, message: string) => void) => Promise<Address | null>;
+    removeAddress: (id: number, onError?: (code: string | undefined, message: string) => void) => Promise<boolean>;
 }
 
 export const useAddressStore = create<AddressStore>((set, get) => ({
@@ -31,15 +31,18 @@ export const useAddressStore = create<AddressStore>((set, get) => ({
             })
 
             if (!response.ok) {
-                const errorData = await response.json();
-                throw new Error(errorData.message || "Failed to fetch addresses");
+                // 401 = session gone: clear. Other failures keep the
+                // addresses we already have instead of blanking the UI.
+                if (response.status === 401) {
+                    set({ addresses: [] });
+                }
+                return;
             }
 
             const data = await response.json();
             set({ addresses: data });
         } catch (err: any) {
             console.log(err);
-            set({ addresses: [] });
         }
     },
 
@@ -59,24 +62,20 @@ export const useAddressStore = create<AddressStore>((set, get) => ({
                     country: address.country
                 })
             });
+            const data = await response.json().catch(() => null);
             if (!response.ok) {
-                const errorData = await response.json();
-                onError?.(errorData.code, errorData.message || "Failed to add address");
+                onError?.(data?.errorCode, data?.message || "Failed to add address");
+                return null;
             }
-            const newAddress = await response.json();
+            const newAddress = data as Address;
             set((state) => ({
                 addresses: [...state.addresses, newAddress]
             }));
-            
-        } catch (err: any) {
-            if (onError) {
-                try {
-                    const parsedError = JSON.parse(err.message);
-                    onError(parsedError.code, parsedError.message);
-                } catch {
-                    onError(undefined, "Network error. Is the server running?");
-                }
-            }
+            return newAddress;
+
+        } catch {
+            onError?.(undefined, "Network error. Is the server running?");
+            return null;
         }
     },
 
@@ -91,21 +90,17 @@ export const useAddressStore = create<AddressStore>((set, get) => ({
             });
 
             if (!response.ok) {
-                const errorData = await response.json();
-                onError?.(errorData.code, errorData.message || "Failed to delete address");
+                const errorData = await response.json().catch(() => null);
+                onError?.(errorData?.errorCode, errorData?.message || "Failed to delete address");
+                return false;
             }
             set((state) => ({
                 addresses: state.addresses.filter((a) => a.id !== id)
             }));
-        } catch (err: any) {
-            if (onError) {
-                try {
-                    const parsedError = JSON.parse(err.message);
-                    onError(parsedError.code, parsedError.message);
-                } catch {
-                    onError(undefined, "Network error. Is the server running?");
-                }
-            }
+            return true;
+        } catch {
+            onError?.(undefined, "Network error. Is the server running?");
+            return false;
         }
     }
 }));

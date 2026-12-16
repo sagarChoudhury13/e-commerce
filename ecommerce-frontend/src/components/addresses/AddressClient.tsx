@@ -40,6 +40,7 @@ export function AddressClient() {
 
   // 1. Extract user and changeDefaultAddress from the auth store
   const user = useAuthStore((state) => state.user);
+  const setUser = useAuthStore((state) => state.setUser);
   const changeDefaultAddress = useAuthStore(
     (state) => state.changeDefaultAddress,
   );
@@ -72,6 +73,12 @@ export function AddressClient() {
     setAddresses();
   }, [setAddresses]);
 
+  // Keep the radio selection in sync with the server-side default,
+  // including when the user hydrates after first render.
+  useEffect(() => {
+    setSelectedAddressIndex(user?.defaultShippingAddress?.toString() ?? "");
+  }, [user?.defaultShippingAddress]);
+
   if (!mounted) return null;
 
   async function onSubmit(data: z.infer<typeof addressSchema>) {
@@ -82,25 +89,49 @@ export function AddressClient() {
       lineTwo: data.lineTwo === "" ? null : data.lineTwo,
     };
 
-    // 2. Send the cleaned payload
-    addAddress(payload, showErrorToast);
-    
+    // 2. Send the cleaned payload; only close/reset on success so a
+    // failed save keeps the user's typed address for correction.
+    const wasEmpty = addresses.length === 0;
+    const created = await addAddress(payload, showErrorToast);
+    if (!created) return;
+
+    // The backend auto-defaults the first address; mirror that locally
+    // so checkout sees a selected address without a reload.
+    if (wasEmpty && user) {
+      setUser({ ...user, defaultShippingAddress: created.id });
+    }
+
     setIsDialogOpen(false);
     form.reset();
   }
 
-  const handleDelete = (id: number) => {
-    removeAddress(id, showErrorToast);
+  const handleDelete = async (id: number) => {
+    const ok = await removeAddress(id, showErrorToast);
+    if (!ok) return;
     // If the active address is deleted, clear the selection
     if (selectedAddressIndex === id.toString()) {
       setSelectedAddressIndex("");
     }
+    // Keep the auth user in sync if the deleted address was a default
+    // (the backend clears the pointer; checkout reads it from here).
+    if (user && (user.defaultShippingAddress === id || user.defaultBillingAddress === id)) {
+      setUser({
+        ...user,
+        ...(user.defaultShippingAddress === id ? { defaultShippingAddress: null } : {}),
+        ...(user.defaultBillingAddress === id ? { defaultBillingAddress: null } : {}),
+      });
+    }
   };
 
-  // 2. Custom handler to update local UI and trigger the store update
-  const handleAddressChange = (value: string) => {
+  // 2. Custom handler to update local UI and trigger the store update;
+  // revert the radio to the server default if the update fails.
+  const handleAddressChange = async (value: string) => {
+    const previous = user?.defaultShippingAddress?.toString() ?? "";
     setSelectedAddressIndex(value);
-    changeDefaultAddress(Number(value), showErrorToast);
+    const ok = await changeDefaultAddress(Number(value), showErrorToast);
+    if (!ok) {
+      setSelectedAddressIndex(previous);
+    }
   };
 
   return (

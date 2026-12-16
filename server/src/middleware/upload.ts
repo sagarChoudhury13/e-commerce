@@ -5,12 +5,23 @@ const storage = multer.memoryStorage();
 export const upload = multer({ storage });
 
 
-export const extractCloudinaryPublicId = (url: string) => {
-  // Example URL: https://res.cloudinary.com/demo/image/upload/v1312461204/products/sample.jpg
-  const splitUrl = url.split('/');
-  const folder = splitUrl[splitUrl.length - 2];
-  const fileWithExtension = splitUrl[splitUrl.length - 1];
-  const fileName = fileWithExtension!.split('.')[0];
-  
-  return `${folder}/${fileName}`; // e.g., "products/sample"
+// Extracts the Cloudinary public id from a delivery URL, e.g.
+// https://res.cloudinary.com/demo/image/upload/v1312461204/ecommerce_products/sample.jpg
+// -> "ecommerce_products/sample". Returns null for non-Cloudinary URLs
+// (e.g. seeded Unsplash images) or unparseable inputs.
+export const extractCloudinaryPublicId = (url: string): string | null => {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname !== "res.cloudinary.com") return null;
+
+    const marker = "/image/upload/";
+    const idx = parsed.pathname.indexOf(marker);
+    if (idx === -1) return null;
+
+    let rest = parsed.pathname.slice(idx + marker.length).replace(/^v\d+\//, "");
+    rest = decodeURIComponent(rest);
+    return rest.replace(/\.[^./]+$/, "") || null;
+  } catch {
+    return null;
+  }
 };

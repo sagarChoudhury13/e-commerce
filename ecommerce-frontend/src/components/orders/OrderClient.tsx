@@ -34,10 +34,10 @@ interface OrderProduct {
   updatedAt : string;
   // Assuming your backend populates the product details. 
   // If not, you will just show the productId and quantity.
-  product?: {
+  products?: {
     name: string;
     price: number | string;
-    imageUrl?: string;
+    image_url?: string;
   };
 }
 
@@ -140,16 +140,16 @@ function OrderCard({ order }: { order: Order }) {
                         </div>
                         <div className="flex flex-col">
                           <span className="font-medium text-sm">
-                            {item.product?.name || `Product ID: ${item.productId}`}
+                            {item.products?.name || `Product ID: ${item.productId}`}
                           </span>
                           <span className="text-xs text-muted-foreground">
                             Qty: {item.quantity}
                           </span>
                         </div>
                       </div>
-                      {item.product?.price && (
+                      {item.products?.price && (
                         <span className="text-sm font-medium">
-                          ₹{(Number(item.product.price) * item.quantity).toLocaleString("en-IN")}
+                          ₹{(Number(item.products.price) * item.quantity).toLocaleString("en-IN")}
                         </span>
                       )}
                     </div>

@@ -13,6 +13,79 @@ import { NotFoundException } from "../exception/not-found.ts";
 import { ErrorCode } from "../exception/root.ts";
 import { BadRequestException } from "../exception/bad-request.ts";
 import { Prisma } from "../../generated/prisma/client.ts";
+import { z } from "zod";
+import { UnprocessableEntity } from "../exception/validation.ts";
+import { ConflictException } from "../exception/conflict.ts";
+import { parsePagination } from "../lib/pagination.ts";
+
+const ORDER_STATUSES = ["PENDING", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"] as const;
+type OrderStatus = (typeof ORDER_STATUSES)[number];
+const orderStatusSchema = z.enum(ORDER_STATUSES);
+
+// Allowed status transitions. DELIVERED and CANCELLED are terminal;
+// SHIPPED cannot go back to CANCELLED (goods are with the courier).
+const ALLOWED_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
+    PENDING: ["PROCESSING", "CANCELLED"],
+    PROCESSING: ["SHIPPED", "CANCELLED"],
+    SHIPPED: ["DELIVERED"],
+    DELIVERED: [],
+    CANCELLED: [],
+};
+
+// Atomically move an order to `to` (optionally scoped to its owner) and
+// record the event. The status precondition in the UPDATE's WHERE makes
+// concurrent transitions safe: the loser gets a 409 instead of silently
+// overwriting the winner.
+// Minimal structural transaction client: the $extends-wrapped prismaClient
+// used across this codebase is not assignable to Prisma.TransactionClient,
+// and the helper only needs these delegates.
+interface OrderTx {
+    order: {
+        findFirst: (args: any) => Promise<any>;
+        updateMany: (args: any) => Promise<{ count: number }>;
+        findFirstOrThrow: (args: any) => Promise<any>;
+    };
+    orderEvent: {
+        create: (args: any) => Promise<any>;
+    };
+}
+
+async function transitionOrder(
+    tx: OrderTx,
+    orderId: number,
+    to: OrderStatus,
+    userId?: number,
+) {
+    const existing = await tx.order.findFirst({
+        where: { id: orderId, ...(userId !== undefined ? { userId } : {}) },
+    });
+    if (!existing) {
+        throw new NotFoundException("Order not found or access denied", ErrorCode.ORDER_NOT_FOUND);
+    }
+
+    if (existing.status === to) {
+        if (to === "CANCELLED") {
+            throw new BadRequestException("Order is already cancelled", ErrorCode.ORDER_ALREADY_CANCELLED);
+        }
+        throw new ConflictException(`Order is already ${to}`, ErrorCode.CONFLICT);
+    }
+
+    if (!ALLOWED_TRANSITIONS[existing.status as OrderStatus].includes(to)) {
+        throw new ConflictException(`Cannot transition order from ${existing.status} to ${to}`, ErrorCode.CONFLICT);
+    }
+
+    const { count } = await tx.order.updateMany({
+        where: { id: orderId, status: existing.status },
+        data: { status: to },
+    });
+    if (count === 0) {
+        throw new ConflictException("Order status changed concurrently; please retry", ErrorCode.CONFLICT);
+    }
+
+    const order = await tx.order.findFirstOrThrow({ where: { id: orderId } });
+    await tx.orderEvent.create({ data: { orderId, status: to } });
+    return order;
+}
 
 export const createOrder = async (req: AuthenticatedRequest, res: Response) => {
     const idempotencyKey = typeof req.body?.idempotencyKey === "string" && req.body.idempotencyKey.length > 0
@@ -135,55 +208,32 @@ export const createOrder = async (req: AuthenticatedRequest, res: Response) => {
 
 
 export const listOrders = async(req: AuthenticatedRequest, res: Response) =>{
-   
+
     const orders = await prismaClient.order.findMany({
         where: {
             userId: req.user!.id
         },
         include: {
-                orderProduct: true,
+                // Nested product details so the UI can render names/prices.
+                orderProduct: { include: { products: true } },
                 orderEvent: true
             },
-            orderBy : {createdAt: "desc"}            
+            orderBy : {createdAt: "desc"}
     })
-    res.json(orders?orders:"NO orders")
+    res.json(orders)
 }
 
 export const cancelOrder = async (req: AuthenticatedRequest, res: Response) => {
   const orderId = Number(req.params.id);
-  const userId = req.user!.id;
+  if (!Number.isInteger(orderId) || orderId <= 0) {
+    throw new NotFoundException("Order not found or access denied", ErrorCode.ORDER_NOT_FOUND);
+  }
 
-  const updatedOrder = await prismaClient.$transaction(async (tx) => {
-    
-    const existingOrder = await tx.order.findFirst({
-      where: {
-        id: orderId,
-        userId: userId,
-      },
-    });
-
-    if (!existingOrder) {
-      throw new NotFoundException("Order not found or access denied", ErrorCode.ORDER_NOT_FOUND);
-    }
-
-    if (existingOrder.status === "CANCELLED") {
-      throw new BadRequestException("Order is already cancelled", ErrorCode.ORDER_ALREADY_CANCELLED);
-    }
-
-    const order = await tx.order.update({
-      where: { id: orderId },
-      data: { status: "CANCELLED" },
-    });
-
-    await tx.orderEvent.create({
-      data: {
-        orderId: order.id,
-        status: "CANCELLED",
-      },
-    });
-
-    return order;
-  });
+  // transitionOrder enforces ownership and that only PENDING/PROCESSING
+  // orders can be cancelled (SHIPPED/DELIVERED -> 409).
+  const updatedOrder = await prismaClient.$transaction(async (tx) =>
+    transitionOrder(tx, orderId, "CANCELLED", req.user!.id)
+  );
   return res.json(updatedOrder);
 };
 
@@ -195,7 +245,7 @@ export const getOrderById = async(req:AuthenticatedRequest, res: Response)=> {
                 userId: req.user!.id
             },
             include: {
-                orderProduct: true,
+                orderProduct: { include: { products: true } },
                 orderEvent: true
             }
         })
@@ -208,77 +258,81 @@ export const getOrderById = async(req:AuthenticatedRequest, res: Response)=> {
 }
 
 export const listAllOrdersByStatus = async(req:AuthenticatedRequest, res: Response)=>{
-    let whereClause = {}
-    const status = req.params.status
-    if(status){
-        whereClause = {
-            status
-        }
+    const validated = orderStatusSchema.safeParse(req.params.status);
+    if (!validated.success) {
+        throw new UnprocessableEntity("Invalid status", ErrorCode.UNPROCESSABLE_ENTITY, validated.error.issues);
     }
-    try{
-        const orders = await prismaClient.order.findMany({
-            where: whereClause,
-            skip : Number(req.query.skip) || 0,
-            take: 5
-        })
-    }catch(err:any){
-        throw new NotFoundException(`No orders found by status: ${status}`, ErrorCode.ORDER_NOT_FOUND);
-    }
+
+    const { skip } = parsePagination(req.query, 5);
+    const where = { status: validated.data };
+
+    const [count, orders] = await Promise.all([
+        prismaClient.order.count({ where }),
+        prismaClient.order.findMany({
+            where,
+            skip,
+            take: 5,
+            orderBy: { createdAt: "desc" },
+            include: {
+                orderProduct: { include: { products: true } },
+                orderEvent: true,
+            },
+        }),
+    ]);
+
+    res.json({ count, data: orders });
 }
 
 export const changeStatus = async(req: AuthenticatedRequest, res: Response) => {
-    // Optional but recommended: Validate req.body.status with Zod here first!
-    try {
-        // 1. Await the result of the entire transaction
-        const updatedOrder = await prismaClient.$transaction(async (tx) => {
-            
-            const order = await tx.order.update({
-                where: {
-                    id: Number(req.params.id)
-                },
-                data: {
-                    status: req.body.status
-                }
-            });
-
-            await tx.orderEvent.create({
-                data: {
-                    orderId: order.id, // Safer to use the ID from the successfully updated order
-                    status: req.body.status
-                }
-            });
-
-            // 2. Return the data out of the transaction wrapper
-            return order; 
-        });
-        
-        // 3. Send the response OUTSIDE the transaction
-        res.json(updatedOrder);
-   
-    } catch (err: any) {
-        // 💡 ADD THIS LOG: This will print the EXACT reason Prisma is crashing
-        console.error("🔥 PRISMA TRANSACTION ERROR:", err);
-        
-        throw new NotFoundException("No order of this id", ErrorCode.ORDER_NOT_FOUND)
+    const orderId = Number(req.params.id);
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+        throw new NotFoundException("No order of this id", ErrorCode.ORDER_NOT_FOUND);
     }
+
+    const validated = orderStatusSchema.safeParse(req.body?.status);
+    if (!validated.success) {
+        throw new UnprocessableEntity("Invalid order status", ErrorCode.UNPROCESSABLE_ENTITY, validated.error.issues);
+    }
+
+    // transitionOrder enforces the allowed-transition map and records the
+    // event atomically; invalid transitions surface as 409, missing
+    // orders as 404.
+    const updatedOrder = await prismaClient.$transaction(async (tx) =>
+        transitionOrder(tx, orderId, validated.data)
+    );
+    res.json(updatedOrder);
 }
 
 export const listUserOrders = async(req: AuthenticatedRequest, res: Response)=> {
-    let whereClause: any = {userId: Number(req.params.id)}
-    const status = req.params.status
-    if(status){
-        whereClause = {
-            ...whereClause,
-            status
+    const userId = Number(req.params.userId);
+    if (!Number.isInteger(userId) || userId <= 0) {
+        throw new UnprocessableEntity("Invalid user id", ErrorCode.UNPROCESSABLE_ENTITY, []);
+    }
+
+    const where: { userId: number; status?: OrderStatus } = { userId };
+    if (req.query.status !== undefined) {
+        const validated = orderStatusSchema.safeParse(req.query.status);
+        if (!validated.success) {
+            throw new UnprocessableEntity("Invalid status", ErrorCode.UNPROCESSABLE_ENTITY, validated.error.issues);
         }
+        where.status = validated.data;
     }
-    try{
-        const orders = await prismaClient.order.findMany({
-            where: whereClause,
-            skip : Number(req.query.skip) || 0,
+
+    const { skip } = parsePagination(req.query, 5);
+
+    const [count, orders] = await Promise.all([
+        prismaClient.order.count({ where }),
+        prismaClient.order.findMany({
+            where,
+            skip,
             take: 5,
-        })
-    }catch(err:any){
-        throw new NotFoundException('No orders found by userId', ErrorCode.ORDER_NOT_FOUND);
-    }
+            orderBy: { createdAt: "desc" },
+            include: {
+                orderProduct: { include: { products: true } },
+                orderEvent: true,
+            },
+        }),
+    ]);
+
+    res.json({ count, data: orders });
 }

@@ -11,7 +11,7 @@ interface AuthState {
   syncSession: () => Promise<boolean>;
   logout: () => Promise<void>;
   changeDefaultAddress: (addressId: number, onError: (code: string | undefined, message: string) => void
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -65,17 +65,17 @@ export const useAuthStore = create<AuthState>((set) => ({
       if (!response.ok) {
         const errorData = await response.json().catch(() => null);
         onError?.(errorData?.errorCode, errorData?.message || "Failed to change default address");
-        return;
+        return false;
       }
-      const {defaultShippingAddress} = await response.json();
-      if (defaultShippingAddress) {
-        set((state) => ({
-          user: state.user
-            ? { ...state.user, defaultShippingAddress: addressId }
-            : null
-        }))
-      }} catch {
+      set((state) => ({
+        user: state.user
+          ? { ...state.user, defaultShippingAddress: addressId }
+          : null
+      }))
+      return true;
+    } catch {
         onError?.(undefined, "Network error. Is the server running?");
+        return false;
       }
     }
 }));

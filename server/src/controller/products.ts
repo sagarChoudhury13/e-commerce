@@ -7,53 +7,59 @@ import { ErrorCode } from "../exception/root.ts";
 import type { AuthenticatedRequest } from "../middleware/auth.ts";
 import cloudinary from '../config/cloudinary.ts';
 import { extractCloudinaryPublicId } from "../middleware/upload.ts";
-import streamifier from "streamifier";
 import { ImageFileInvalid } from "../exception/image-invalid.ts";
+import { BadRequestException } from "../exception/bad-request.ts";
+import { ConflictException } from "../exception/conflict.ts";
+import { parsePagination } from "../lib/pagination.ts";
 
 
 
-export const createProduct = async (req: Request, res: Response, next: NextFunction) => {
+export const createProduct = async (req: Request, res: Response) => {
 
   const response = productSchema.safeParse(req.body);
   if(!response.success){
     throw new UnprocessableEntity("req validate fail", ErrorCode.UNPROCESSABLE_ENTITY, response.error.issues);
   }
-  try {
-    const { name, price, description, tags , image_url} = req.body;
-    
-    // 1. Ensure a file was actually uploaded
-    if (!req.file) {
-      return res.status(400).json({ message: "Product image is required" });
-    }
 
-    // 2. Upload the file buffer to Cloudinary
-   
+  // 1. Ensure a file was actually uploaded
+  if (!req.file) {
+    throw new BadRequestException("Product image is required", ErrorCode.IMAGE_FILE_INVALID);
+  }
+
+  const { name, price, description, tags } = response.data;
+
+  // 2. Upload the file buffer to Cloudinary (awaited in the handler body,
+  // so failures are handled here instead of becoming an unhandled
+  // rejection inside the upload callback).
+  const uploaded = await new Promise<{ secure_url: string; public_id: string }>((resolve, reject) => {
     const uploadStream = cloudinary.uploader.upload_stream(
-      { folder: "ecommerce_products" }, // Organizes images in your Cloudinary dashboard
-      async (error, result) => {
-        if (error) return next(error);
-        if (!result) return res.status(500).json({ message: "Upload failed" });
-
-        // 3. Save the product with the Cloudinary URL to the database
-        const newProduct = await prismaClient.products.create({
-          data: {
-            name,
-            price: Number(price),
-            tags,
-            description,
-            image_url: result.secure_url, 
-          }
-        });
-
-        return res.status(201).json(newProduct);
+      { folder: "ecommerce_products" },
+      (error, result) => {
+        if (error) return reject(error);
+        if (!result) return reject(new Error("Upload failed"));
+        resolve({ secure_url: result.secure_url, public_id: result.public_id });
       }
     );
-    // Pipe the memory buffer into the Cloudinary upload stream
-    streamifier.createReadStream(req.file!.buffer).pipe(uploadStream);
-  
-  
-  } catch (error) {
-    next(error);
+    uploadStream.end(req.file!.buffer);
+  });
+
+  // 3. Save the product with the Cloudinary URL to the database. Tags are
+  // stored as a comma-joined string (the column type), matching update.
+  try {
+    const newProduct = await prismaClient.products.create({
+      data: {
+        name,
+        price,
+        tags: Array.isArray(tags) ? tags.join(",") : tags,
+        description,
+        image_url: uploaded.secure_url,
+      }
+    });
+    return res.status(201).json(newProduct);
+  } catch (err) {
+    // Don't orphan the just-uploaded image on a database failure.
+    await cloudinary.uploader.destroy(uploaded.public_id).catch(() => {});
+    throw err;
   }
 };
 
@@ -125,50 +131,70 @@ export const updateProduct = async (req: Request, res: Response, next: NextFunct
 };
 
 export const deleteProduct = async (req: Request, res: Response) => {
-  try {
-    const productId = Number(req.params.id);
-
-    // 1. Find the product first so we can get its image_url
-    const product = await prismaClient.products.findUnique({
-      where: { id: productId }
-    });
-
-    if (!product) {
-        throw new NotFoundException("Product Unavailable", ErrorCode.PRODUCT_NOT_FOUND);
-    }
-
-    // 2. Delete the product from the PostgreSQL database
-    const deletedProduct = await prismaClient.products.delete({
-      where: { id: productId }
-    });
-
-    // 3. Delete the image from Cloudinary
-    if (product.image_url) {
-      const publicId = extractCloudinaryPublicId(product.image_url);
-      await cloudinary.uploader.destroy(publicId);
-    }
-
-    res.json({ message: "Product deleted successfully", deletedProduct });
-
-  } catch (err: any) {
-    res.status(500).json({ error: "Failed to delete product" });
+  const productId = Number(req.params.id);
+  if (!Number.isInteger(productId) || productId <= 0) {
+    throw new NotFoundException("Product Unavailable", ErrorCode.PRODUCT_NOT_FOUND);
   }
+
+  // 1. Find the product first so we can get its image_url
+  const product = await prismaClient.products.findUnique({
+    where: { id: productId }
+  });
+
+  if (!product) {
+      throw new NotFoundException("Product Unavailable", ErrorCode.PRODUCT_NOT_FOUND);
+  }
+
+  // 2. Refuse to delete a product that carts/orders still reference
+  // (the FKs are RESTRICT; surface a clear 409 instead of a raw error).
+  const [cartCount, orderCount] = await Promise.all([
+    prismaClient.cart.count({ where: { productId } }),
+    prismaClient.orderProduct.count({ where: { productId } }),
+  ]);
+  if (cartCount + orderCount > 0) {
+    throw new ConflictException("Product is referenced by carts or orders and cannot be deleted", ErrorCode.CONFLICT);
+  }
+
+  // 3. Delete the product from the PostgreSQL database
+  const deletedProduct = await prismaClient.products.delete({
+    where: { id: productId }
+  });
+
+  // 4. Best-effort image cleanup: the row is already gone, so a Cloudinary
+  // failure must not turn a successful delete into a reported failure.
+  if (product.image_url) {
+    const publicId = extractCloudinaryPublicId(product.image_url);
+    if (publicId) {
+      await cloudinary.uploader.destroy(publicId).catch((err) => {
+        console.error("Failed to delete product image from Cloudinary:", err);
+      });
+    }
+  }
+
+  res.json({ message: "Product deleted successfully", deletedProduct });
 };
 
 export const listProducts = async(req: Request, res: Response) => {
-  const whereClause: any = {};
+  let whereClause: any = {};
   
+  // `tags` is a comma-joined String column, so filter with contains
+  // (array operators like has/hasSome would throw a Prisma validation error).
   if (req.query.tag) {
     whereClause.tags = {
-      has: req.query.tag as string
+      contains: String(req.query.tag),
+      mode: "insensitive" as const,
     };
   }
-  
+
   if (req.query.tags) {
-    const tagsArray = (req.query.tags as string).split(',');
-    whereClause.tags = {
-      hasSome: tagsArray
-    };
+    const tagsArray = String(req.query.tags).split(',').map((t) => t.trim()).filter(Boolean);
+    if (tagsArray.length > 0) {
+      // OR belongs at the top level of the where clause, not nested
+      // inside the `tags` field filter.
+      whereClause = {
+        OR: tagsArray.map((t) => ({ tags: { contains: t, mode: "insensitive" as const } })),
+      };
+    }
   }
     
   const sort = req.query.sort as string;
@@ -188,9 +214,11 @@ export const listProducts = async(req: Request, res: Response) => {
     where: whereClause 
   });
   
+  const { skip, take } = parsePagination(req.query, 6);
+
   const products = await prismaClient.products.findMany({
-    skip : Number(req.query.skip || 0),
-    take: Number(req.query.take || 6),
+    skip,
+    take,
     where : whereClause,
     orderBy: orderByClause
   });
@@ -212,11 +240,13 @@ export const getProductById = async(req:Request, res:Response) =>{
 
 
 export const searchItem = async(req: AuthenticatedRequest, res: Response) =>{
-    let searchItem = req.query.q?.toString().trim();
+    let searchItem = req.query.q?.toString().trim().slice(0, 200);
 
     if (!searchItem) {
     return res.json([]);
   }
+
+    const { skip } = parsePagination(req.query, 5);
 
     const retrievedProducts = await prismaClient.products.findMany({
         where: {
@@ -226,7 +256,7 @@ export const searchItem = async(req: AuthenticatedRequest, res: Response) =>{
         { tags: { contains: searchItem, mode: 'insensitive' } },
       ],
     },
-        skip: Number(req.query.skip) || 0,
+        skip,
         take: 5
     })
     res.json(retrievedProducts)

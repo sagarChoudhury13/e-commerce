@@ -18,7 +18,7 @@ productsRoutes.get('/', errorHandler(listProducts));
 
 productsRoutes.get('/search', errorHandler(searchItem))
 
-productsRoutes.get('/:id',[authMiddleware, adminMiddleware], errorHandler(getProductById))
+productsRoutes.get('/:id', errorHandler(getProductById))
 
  
 

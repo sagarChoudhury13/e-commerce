@@ -1,9 +1,14 @@
 import dotenv from "dotenv";
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const dir = dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: resolve(dir, "../.env") });
+// Dev layout (src/secrets.ts): ../.env is the project root.
+// Build layout (dist/src/secrets.js): ../../.env is the project root.
+const envCandidates = [resolve(dir, "../../.env"), resolve(dir, "../.env")];
+const envPath = envCandidates.find((p) => existsSync(p)) ?? envCandidates[1];
+dotenv.config({ path: envPath });
 
 const REQUIRED_ENV = [
   "DATABASE_URL",

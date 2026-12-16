@@ -3,7 +3,7 @@ import type { AuthenticatedRequest } from "../middleware/auth.ts";
 import { cartSchema, changeQuantitySchema } from "../schema/cart.ts";
 import { UnprocessableEntity } from "../exception/validation.ts";
 import { ErrorCode } from "../exception/root.ts";
-import { prismaClient } from "../index.ts";
+import { prismaClient } from "../db/prisma.ts";
 import { NotFoundException } from "../exception/not-found.ts";
 import type { products } from "../../generated/prisma/browser.ts";
 

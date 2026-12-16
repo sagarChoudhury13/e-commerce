@@ -1,4 +1,4 @@
-import {prismaClient} from "../index.ts";
+import {prismaClient} from "../db/prisma.ts";
 import { NotFoundException } from "../exception/not-found.ts";
 import { ErrorCode } from "../exception/root.ts";
 import { UnprocessableEntity } from "../exception/validation.ts";

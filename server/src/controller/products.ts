@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express"
-import {prismaClient} from "../index.ts";
+import {prismaClient} from "../db/prisma.ts";
 import { productSchema, updateProductSchema } from "../schema/products.ts";
 import { UnprocessableEntity } from "../exception/validation.ts";
 import { NotFoundException } from "../exception/not-found.ts";

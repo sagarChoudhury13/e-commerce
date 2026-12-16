@@ -1,8 +1,10 @@
 {
   // Visit https://aka.ms/tsconfig to read more about this file
+  "include": ["src/**/*", "generated/**/*"],
   "compilerOptions": {
-    // File Layout
-    // "rootDir": "./src",
+    // File Layout (rootDir is the project root because the generated
+    // Prisma client lives in ./generated, outside ./src)
+    "rootDir": ".",
     "outDir": "./dist",
 
     // Environment Settings
@@ -17,8 +19,8 @@
 
     // Other Outputs
     "sourceMap": true,
-    "declaration": true,
-    "declarationMap": true,
+    "declaration": false,
+    "declarationMap": false,
 
     // Stricter Typechecking Options
     "noUncheckedIndexedAccess": true,
@@ -44,6 +46,6 @@
      "esModuleInterop": true,
     "ignoreDeprecations": "6.0",
     "allowImportingTsExtensions": true,
-    "noEmit": true,
+    "rewriteRelativeImportExtensions": true,
   }
 }

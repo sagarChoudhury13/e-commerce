@@ -8,7 +8,7 @@
 
 import type { Response } from "express";
 import type { AuthenticatedRequest } from "../middleware/auth";
-import { prismaClient } from "../index.ts";
+import { prismaClient } from "../db/prisma.ts";
 import { NotFoundException } from "../exception/not-found.ts";
 import { ErrorCode } from "../exception/root.ts";
 import { BadRequestException } from "../exception/bad-request.ts";

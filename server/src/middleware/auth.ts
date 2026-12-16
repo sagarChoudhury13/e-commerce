@@ -3,7 +3,7 @@ import { UnauthorizedException } from "../exception/unauthorized.ts";
 import { ErrorCode } from "../exception/root.ts";
 import jwt from "jsonwebtoken";
 import { JWT_SECRET } from "../secrets.ts";
-import { prismaClient } from "../index.ts";
+import { prismaClient } from "../db/prisma.ts";
 import { publicUserSelect } from "../lib/publicUser.ts";
 import type { PublicUser } from "../lib/publicUser.ts";
 

@@ -37,16 +37,22 @@ async function proxyRequest(req: NextRequest, { params }: { params: Promise<{ pa
     const data = await backendRes.json().catch(() => null);
     if (data && typeof data === "object" && "token" in data) {
       const { token: jwt, ...rest } = data as { token: string } & Record<string, unknown>;
+      const response = NextResponse.json(rest, { status: backendRes.status });
       if (jwt) {
-        cookieStore.set("token", jwt, {
+        // Set the cookie explicitly on the returned response (rather than
+        // via cookies()) so it cannot be lost when returning a custom
+        // NextResponse. Secure follows the actual request protocol, not
+        // NODE_ENV, so HTTP origins don't get a rejected Secure cookie.
+        const proto = req.headers.get("x-forwarded-proto") ?? req.nextUrl.protocol.replace(":", "");
+        response.cookies.set("token", jwt, {
           httpOnly: true,
-          secure: process.env.NODE_ENV === "production",
+          secure: proto === "https",
           sameSite: "lax",
           path: "/",
           maxAge: 60 * 60 * 24 * 7,
         });
       }
-      return NextResponse.json(rest, { status: backendRes.status });
+      return response;
     }
     return NextResponse.json(data ?? {}, { status: backendRes.status });
   }

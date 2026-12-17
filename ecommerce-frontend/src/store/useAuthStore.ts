@@ -1,6 +1,6 @@
 import { User } from '@/types';
 import { create } from 'zustand';
-import { removeAuthCookie } from '@/actions/auth';
+import { removeAuthCookie, setAuthCookie } from '@/actions/auth';
 import { useCartStore } from '@/store/useCartStore';
 import { useAddressStore } from '@/store/useAddressStore';
 
@@ -23,13 +23,36 @@ export const useAuthStore = create<AuthState>((set) => ({
   // leaving all stores cleared.
   syncSession: async () => {
     try {
-      const res = await fetch(`/api/auth/me`);
+      let res = await fetch(`/api/auth/me`);
+
+      if (res.status === 401) {
+        // Legacy migration: sessions created before httpOnly-cookie auth
+        // live in localStorage. Exchange that token for the cookie once,
+        // then delete the localStorage copy.
+        const legacyToken = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+        if (legacyToken) {
+          localStorage.removeItem("token");
+          await setAuthCookie(legacyToken).catch(() => {});
+          res = await fetch(`/api/auth/me`);
+        }
+      }
+
       if (!res.ok) {
-        useCartStore.setState({ items: [], isLoaded: true });
-        useAddressStore.setState({ addresses: [] });
-        set({ user: null });
+        if (res.status === 401) {
+          // Genuinely unauthenticated: drop the stale cookie and state.
+          // Other statuses (5xx etc.) keep both — a transient backend
+          // error must not destroy a valid session.
+          await removeAuthCookie().catch(() => {});
+          useCartStore.setState({ items: [], isLoaded: true });
+          useAddressStore.setState({ addresses: [] });
+          set({ user: null });
+        }
         return false;
       }
+
+      // Cookie session is authoritative now; drop any stale legacy token.
+      if (typeof window !== "undefined") localStorage.removeItem("token");
+
       const data = await res.json();
       set({ user: data });
       await Promise.all([

@@ -12,31 +12,21 @@ import { CategoryDropdown } from "./DropdownMenuItem";
 
 export function Navbar() {
   const router = useRouter();
-  const { user, setUser, logout } = useAuthStore();
+  const syncSession = useAuthStore((state) => state.syncSession);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   useEffect(() => {
-    async function fetchUser() {
+    // syncSession hydrates user/cart/addresses, migrates legacy
+    // localStorage sessions, and only clears the session on a real 401.
+    let cancelled = false;
+    (async () => {
       try {
-        const res = await fetch(`/api/auth/me`);
-
-        if (res.ok) {
-          const data = await res.json();
-          setUser(data);
-        } else {
-          // 401: no valid session cookie — clear all session state.
-          await logout();
-        }
-      } catch {
-        // Network error: keep any existing session state; the cookie may
-        // still be valid and a later navigation will retry.
-        console.log("Error fetching user:" );
+        await syncSession();
       } finally {
-        setIsAuthLoading(false);
+        if (!cancelled) setIsAuthLoading(false);
       }
-    }
-   
-    fetchUser();
-  }, [setUser, logout]);
+    })();
+    return () => { cancelled = true; };
+  }, [syncSession]);
   
 
   

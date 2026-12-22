@@ -189,16 +189,17 @@ export function SplashIntro({ ready, onExitStart, onFinish }: SplashIntroProps) 
       },
     });
 
-    // Phase 2 at 70% of phase 1: curtain exits left, landing (parent)
-    // fades in, navbar fades/drops in in place — all synced with the
-    // logo's leftward leg, which lands in the navbar slot as they finish.
+    // Phase 2 at 70% of phase 1: curtain fades out in place
+    // (Curtains:fade), landing (parent) fades in, navbar fades/drops
+    // in in place — all synced with the logo's leftward leg, which
+    // lands in the navbar slot as they finish.
     await sleep(PHASE2_DELAY_MS);
     setExitStarted(true);
     onExitStartRef.current?.();
     window.dispatchEvent(new Event("shopxyz:intro-phase2"));
 
     const curtainAnim = curtainControls.start({
-      x: "-100%",
+      opacity: 0,
       transition: { duration: PHASE2_MS / 1000, ease: EASE_PUSH },
     });
 
@@ -254,14 +255,15 @@ export function SplashIntro({ ready, onExitStart, onFinish }: SplashIntroProps) 
   return (
     <div
       aria-hidden="true"
-      className={`fixed inset-0 z-[100] ${phase === "exiting" ? "pointer-events-none" : ""}`}
+      className={`fixed inset-0 z-100 ${phase === "exiting" ? "pointer-events-none" : ""}`}
     >
-      {/* White curtain panel: exits left in phase 2 while the landing
-          underneath fades in and the navbar transitions in place */}
+      {/* White curtain panel: stays in place and fades out uniformly in
+          phase 2 (Curtains:fade) while the landing underneath fades in
+          and the navbar transitions in place */}
       <motion.div
         className="absolute inset-0 bg-white"
         animate={curtainControls}
-        initial={{ x: "0%" }}
+        initial={{ opacity: 1 }}
       />
 
       {/* Logo: constant navbar size, mix-blend-difference like DatDo —

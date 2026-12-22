@@ -16,6 +16,8 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/store/useAuthStore";
 import Link from "next/link";
+import { motion } from "motion/react";
+import { SplashIntro } from "./SplashIntro";
 import type { Product } from "@/types";
 import { ProductDialog } from "../products/ProductDialog";
 import { Controller, useForm } from 'react-hook-form';
@@ -37,6 +39,8 @@ export function HomePage() {
   const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [landingReveal, setLandingReveal] = useState(false);
+  const [skipLandingAnim, setSkipLandingAnim] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -101,9 +105,26 @@ export function HomePage() {
     }
   }
 
-  if (!mounted) return null;
-
   return (
+    <>
+      <SplashIntro
+        ready={!isLoading}
+        onExitStart={() => setLandingReveal(true)}
+        onFinish={(skipped) => {
+          if (skipped) setSkipLandingAnim(true);
+          setLandingReveal(true);
+        }}
+      />
+      {mounted && (
+      <motion.div
+        initial={skipLandingAnim ? false : { opacity: 0 }}
+        animate={landingReveal ? { opacity: 1 } : { opacity: 0 }}
+        transition={
+          skipLandingAnim
+            ? { duration: 0 }
+            : { duration: 1.2, ease: [0.76, 0, 0.24, 1] }
+        }
+      >
     <div className="flex flex-col min-h-screen bg-background overflow-hidden">
       
       {/* 1. HERO SECTION */}
@@ -321,8 +342,11 @@ export function HomePage() {
           }} 
         />
       )}
-      
+
     </div>
+      </motion.div>
+      )}
+    </>
   );
 }
 
